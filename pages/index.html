@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>Chatbot Mỹ Tiên — Phỏng vấn HR (Ban Mai + GPT)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root { --pink:#f06b9a; --muted:#666; }
+  body {
+    margin:0; height:100vh;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:linear-gradient(180deg,#f9f5f7 0%,#fff 100%);
+    font-family:"Segoe UI",sans-serif;
+  }
+  .card {
+    background:#fff; border-radius:16px; box-shadow:0 10px 35px rgba(0,0,0,0.1);
+    padding:24px; text-align:center; width:420px; max-width:96%;
+  }
+  h1 { color:var(--pink); margin:0 0 10px; }
+  p { color:var(--muted); margin:0 0 16px; }
+  .avatar-frame {
+    width:280px; height:280px; margin:0 auto 12px;
+    border-radius:16px; overflow:hidden; position:relative;
+    background:url('/office_bg.jpg') center/cover;
+  }
+  .avatar-wrapper {
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  }
+  .avatar {
+    width:90%; border-radius:12px; object-fit:cover; transition:transform .15s,filter .15s;
+  }
+  .avatar-wrapper.talking .avatar { transform:scale(1.04); filter:brightness(1.1); }
+  .eyes::before,.eyes::after {
+    content:""; position:absolute; top:44%; width:20%; height:6%;
+    background:rgba(0,0,0,0.6); border-radius:50%; opacity:0; transition:.15s;
+  }
+  .eyes::before { left:30%; } .eyes::after { right:30%; }
+  .avatar-wrapper.blink .eyes::before,.avatar-wrapper.blink .eyes::after{opacity:1;}
+  button {
+    background:var(--pink); color:#fff; border:none; border-radius:40px;
+    padding:14px 32px; font-size:1.1rem; cursor:pointer; transition:.3s;
+  }
+  button:hover { background:#e25487; transform:scale(1.05); }
+  .status { color:var(--muted); font-size:15px; margin-top:12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>💼 Mỹ Tiên — Phỏng vấn nhân sự</h1>
+  <p>Giọng Ban Mai FPT + GPT phản hồi</p>
+  <div class="avatar-frame">
+    <div id="avatarWrap" class="avatar-wrapper">
+      <img src="/avatar_hr.png" alt="Mỹ Tiên" class="avatar" />
+      <div class="eyes"></div>
+    </div>
+  </div>
+  <button id="startBtn">🎙️ Bắt đầu phỏng vấn</button>
+  <div id="status" class="status">Nhấn để bắt đầu trò chuyện.</div>
+</div>
+
+<script>
+const QUESTIONS = [
+  "Xin chào, tôi là Mỹ Tiên phụ trách nhân sự. Rất vui được gặp bạn hôm nay!",
+  "Chào bạn, hôm nay bạn thế nào?",
+  "Tôi thấy bạn thường đến họp hơi trễ vài phút. Bạn nghĩ sao về điều này?",
+  "Tôi đã giúp bạn hoàn thành phần bài của bạn rồi đó.",
+  "Cảm ơn bạn vì cuộc trao đổi hôm nay."
+];
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recog, questionIndex = 0;
+const statusEl = document.getElementById("status");
+const avatarWrap = document.getElementById("avatarWrap");
+
+function blink() {
+  avatarWrap.classList.add("blink");
+  setTimeout(()=>avatarWrap.classList.remove("blink"),180);
+}
+setInterval(blink,4000+Math.random()*2000);
+
+async function speakFPT(text){
+  const res = await fetch("/api/tts", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({text})
+  });
+  const data = await res.json();
+  if(data.audioUrl){
+    const audio=new Audio(data.audioUrl);
+    avatarWrap.classList.add("talking");
+    return new Promise(resolve=>{
+      audio.onended=()=>{avatarWrap.classList.remove("talking");resolve();};
+      audio.play();
+    });
+  }
+}
+
+async function askGPT(userText){
+  const res = await fetch("/api/chat",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({message:userText,questionIndex})
+  });
+  const data = await res.json();
+  return data.reply;
+}
+
+function initRecognition(){
+  recog=new SR();
+  recog.lang="vi-VN";
+  recog.continuous=false; recog.interimResults=false;
+
+  recog.onstart=()=>statusEl.textContent="🎧 Đang nghe bạn...";
+  recog.onerror=()=>statusEl.textContent="⚠️ Không nghe rõ, nói lại nhé.";
+  recog.onresult=async(e)=>{
+    const userText=e.results[0][0].transcript;
+    statusEl.textContent="🤖 Đang phản hồi...";
+    const gptReply=await askGPT(userText);
+    await speakFPT(gptReply);
+    questionIndex++;
+    if(questionIndex<QUESTIONS.length){
+      await speakFPT(QUESTIONS[questionIndex]);
+      if(questionIndex<QUESTIONS.length-1) recog.start();
+    }else statusEl.textContent="✅ Cuộc phỏng vấn kết thúc.";
+  };
+}
+
+document.getElementById("startBtn").onclick=async()=>{
+  if(!SR) return alert("Trình duyệt không hỗ trợ voice!");
+  if(!recog) initRecognition();
+  questionIndex=0;
+  statusEl.textContent="👋 Bắt đầu phỏng vấn...";
+  await speakFPT(QUESTIONS[0]);
+  recog.start();
+};
+</script>
+</body>
+</html>
